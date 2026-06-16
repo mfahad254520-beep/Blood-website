@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BloodLink | Save Lives</title>
+    <meta name="description" content="BloodLink — Find blood donors instantly. Register as a donor and save lives in your community.">
+
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@300;400;600;700&family=Noto+Nastaliq+Urdu&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body { font-family: 'Plus Jakarta Sans', sans-serif; background-color: #f8fafc; scroll-behavior: smooth; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; animation: fadeIn 0.3s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        .gradient-red { background: linear-gradient(135deg, #ef4444 0%, #991b1b 100%); }
+        .card-hover { transition: all 0.3s ease; border: 1px solid #e2e8f0; }
+        .card-hover:hover { transform: translateY(-5px); border-color: #fca5a5; box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1); }
+        .urdu-verse { font-family: 'Noto Nastaliq Urdu', serif; direction: rtl; line-height: 2.5; }
+
+        .spinner { width: 20px; height: 20px; border: 3px solid rgba(255,255,255,0.3); border-top-color: #fff; border-radius: 50%; animation: spin 0.6s linear infinite; display: inline-block; vertical-align: middle; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.6); backdrop-filter: blur(4px); z-index: 100; display: flex; align-items: center; justify-content: center; }
+        .modal-overlay.hidden { display: none; }
+        .modal-box { background: white; border-radius: 2rem; padding: 2.5rem; width: 90%; max-width: 400px; box-shadow: 0 25px 50px rgba(0,0,0,0.25); animation: fadeIn 0.3s ease; }
+        .modal-box.wide { max-width: 500px; }
+
+        .stat-pill { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.5rem 1rem; border-radius: 9999px; font-weight: 700; font-size: 0.875rem; }
+
+        .btn-delete { opacity: 0; transition: opacity 0.2s; }
+        .group:hover .btn-delete { opacity: 1; }
+
+        .toast { position: fixed; bottom: 2rem; right: 2rem; z-index: 200; padding: 1rem 1.5rem; border-radius: 1rem; font-weight: 600; color: white; transform: translateY(100px); opacity: 0; transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1); pointer-events: none; }
+        .toast.show { transform: translateY(0); opacity: 1; }
+        .toast.success { background: linear-gradient(135deg, #22c55e, #15803d); }
+        .toast.error   { background: linear-gradient(135deg, #ef4444, #991b1b); }
+
+        .conn-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 999; background: #991b1b; color: white; text-align: center; padding: 0.75rem; font-weight: 700; font-size: 0.875rem; display: none; }
+        .conn-banner.show { display: block; }
+
+        /* Phone input error */
+        .phone-error { color: #ef4444; font-size: 0.75rem; font-weight: 600; margin-top: 0.25rem; display: none; }
+        .phone-error.show { display: block; }
+
+        /* Admin donor table */
+        .donor-row { transition: all 0.2s; }
+        .donor-row:hover { background: #f1f5f9; }
+        .admin-table-wrap { max-height: 400px; overflow-y: auto; border-radius: 1rem; }
+        .admin-table-wrap::-webkit-scrollbar { width: 6px; }
+        .admin-table-wrap::-webkit-scrollbar-track { background: #1e293b; }
+        .admin-table-wrap::-webkit-scrollbar-thumb { background: #475569; border-radius: 3px; }
+    </style>
+</head>
+
+<body class="text-slate-800">
+
+<!-- Connection Error Banner -->
+<div id="conn-banner" class="conn-banner">
+    ⚠️ Server not reachable — make sure the server is running (node server.js) and open <a href="http://localhost:3000" class="underline">http://localhost:3000</a>
+</div>
+
+<!-- Toast -->
+<div id="toast" class="toast"></div>
+
+<!-- Admin Password Modal -->
+<div id="password-modal" class="modal-overlay hidden">
+    <div class="modal-box">
+        <div class="text-center mb-6">
+            <div class="bg-red-100 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto mb-4">
+                <i data-lucide="shield-check" class="w-8 h-8 text-red-600"></i>
+            </div>
+            <h3 class="text-xl font-bold text-slate-900">Admin Access</h3>
+            <p class="text-slate-500 text-sm mt-1">Enter the admin password to manage donors</p>
+        </div>
+        <input type="password" id="adminPasswordInput" placeholder="Enter password..."
+               class="w-full p-4 rounded-2xl border border-slate-200 bg-slate-50 focus:ring-2 ring-red-500 outline-none transition mb-4 text-center text-lg tracking-widest"
+               onkeydown="if(event.key==='Enter') verifyAdminPassword()">
+        <button onclick="verifyAdminPassword()" id="adminVerifyBtn"
+                class="w-full gradient-red text-white py-4 rounded-2xl font-bold text-lg hover:shadow-lg transition">
+            Unlock
+        </button>
+        <button onclick="closePasswordModal()" class="w-full py-3 text-slate-400 font-semibold hover:text-slate-600 transition mt-2">
+            Cancel
+        </button>
+        <p id="adminError" class="text-red-500 text-center text-sm font-bold mt-3 hidden">Wrong password. Try again.</p>
+    </div>
+</div>
+
+<!-- Edit Donor Modal -->
+<div id="edit-modal" class="modal-overlay hidden">
+    <div class="modal-box wide">
+        <div class="flex items-center justify-between mb-6">
+            <h3 class="text-xl font-bold text-slate-900">Edit Donor</h3>
+            <button onclick="closeEditModal()" class="text-slate-400 hover:text-slate-600 text-2xl leading-none">&times;</button>
+        </div>
+        <form id="editForm" class="space-y-3">
+            <input type="hidden" id="editId">
+            <input type="text" id="editName" required placeholder="Full Name"
+                   class="w-full p-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:ring-2 ring-red-500 outline-none transition">
+            <select id="editBlood" required class="w-full p-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:ring-2 ring-red-500 outline-none transition">
+                <option value="">Select Blood Group</option>
+                <option>A+</option><option>A-</option>
+                <option>B+</option><option>B-</option>
+                <option>AB+</option><option>AB-</option>
+                <option>O+</option><option>O-</option>
+            </select>
+            <div>
+                <input type="tel" id="editPhone" required placeholder="Mobile Number (03XXXXXXXXX)"
+                       class="w-full p-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:ring-2 ring-red-500 outline-none transition"
+                       oninput="validatePhoneField(this, 'editPhoneError')">
+                <p id="editPhoneError" class="phone-error">Number must be 11 digits starting with 03</p>
+            </div>
+            <textarea id="editAddress" required rows="2" placeholder="Address, City & Area"
+                      class="w-full p-3.5 rounded-xl border border-slate-200 bg-slate-50 focus:ring-2 ring-red-500 outline-none transition"></textarea>
+            <button type="submit" id="editSubmitBtn" class="w-full gradient-red text-white py-4 rounded-xl font-bold text-lg hover:shadow-lg transition">
+                Save Changes
+            </button>
+        </form>
+    </div>
+</div>
+
+<!-- Navigation -->
+<nav class="bg-white/80 backdrop-blur-md border-b border-slate-200 sticky top-0 z-50 shadow-sm">
+    <div class="max-w-6xl mx-auto px-4 h-20 flex items-center justify-between">
+        <div class="flex items-center gap-2 cursor-pointer" onclick="switchPage('home')">
+            <div class="bg-red-600 p-2 rounded-xl text-white">
+                <i data-lucide="droplet"></i>
+            </div>
+            <span class="text-2xl font-bold text-slate-900 tracking-tight">Blood<span class="text-red-600">Link</span></span>
+        </div>
+
+        <div class="flex items-center gap-2 md:gap-4">
+            <button onclick="switchPage('home')" class="px-4 py-2 font-semibold text-slate-600 hover:text-red-600 hidden md:block">Find Donor</button>
+            <button onclick="switchPage('register')" class="bg-red-600 px-5 py-2.5 rounded-full text-white font-bold hover:bg-red-700 transition flex items-center gap-2 shadow-lg shadow-red-200">
+                <i data-lucide="plus-circle" class="w-4 h-4"></i> <span class="hidden sm:inline">Join Registry</span><span class="sm:hidden">Join</span>
+            </button>
+            <button onclick="handleAdminClick()" id="admin-toggle-btn" class="p-2 text-slate-400 hover:text-slate-600 bg-slate-100 rounded-full relative">
+                <i data-lucide="database" class="w-5 h-5"></i>
+            </button>
+        </div>
+    </div>
+</nav>
+
+<!-- Management Panel -->
+<div id="admin-panel" class="hidden bg-slate-900 text-white py-10 border-b-4 border-red-600">
+    <div class="max-w-5xl mx-auto px-6">
+        <div class="flex justify-between items-center mb-8">
+            <h3 class="text-2xl font-bold text-white flex items-center gap-3">
+                <i data-lucide="settings" class="text-red-500"></i> Database Management
+            </h3>
+            <div class="flex items-center gap-3">
+                <button onclick="adminLogout()" class="bg-slate-800 px-4 py-2 rounded-full hover:bg-slate-700 text-sm font-semibold flex items-center gap-2">
+                    <i data-lucide="log-out" class="w-4 h-4"></i> Logout
+                </button>
+                <button onclick="closeAdminPanel()" class="bg-slate-800 p-2 rounded-full hover:bg-slate-700 text-xl leading-none">&times;</button>
+            </div>
+        </div>
+
+        <!-- Import / Export -->
+        <div class="grid md:grid-cols-2 gap-6 mb-8">
+            <div class="border-2 border-dashed border-slate-700 rounded-3xl p-8 text-center bg-slate-800/50">
+                <input type="file" id="excelUpload" accept=".xlsx, .xls" class="hidden">
+                <label for="excelUpload" class="cursor-pointer block">
+                    <i data-lucide="upload-cloud" class="w-10 h-10 mx-auto mb-4 text-red-500"></i>
+                    <p class="font-bold">Import Excel</p>
+                    <p class="text-xs text-slate-400 mt-2 uppercase">Columns: Name, Blood Group, Mobile, Address</p>
+                </label>
+            </div>
+            <div class="border-2 border-slate-700 rounded-3xl p-8 text-center bg-slate-800/50">
+                <button onclick="exportToExcel()" class="w-full h-full">
+                    <i data-lucide="download" class="w-10 h-10 mx-auto mb-4 text-green-500"></i>
+                    <p class="font-bold">Backup Database</p>
+                    <p class="text-xs text-slate-400 mt-2 uppercase">Download all donors as .xlsx</p>
+                </button>
+            </div>
+        </div>
+
+        <!-- Donor Management Table -->
+        <div class="bg-slate-800 rounded-3xl p-6">
+            <div class="flex items-center justify-between mb-4">
+                <h4 class="text-lg font-bold flex items-center gap-2">
+                    <i data-lucide="users" class="w-5 h-5 text-red-400"></i>
+                    All Registered Donors
+                </h4>
+                <button onclick="loadAdminDonors()" class="bg-slate-700 px-4 py-2 rounded-full text-sm font-semibold hover:bg-slate-600 flex items-center gap-2">
+                    <i data-lucide="refresh-cw" class="w-4 h-4"></i> Refresh
+                </button>
+            </div>
+            <div class="admin-table-wrap">
+                <table class="w-full text-left text-sm">
+                    <thead class="sticky top-0 bg-slate-700 text-slate-300 uppercase text-xs">
+                        <tr>
+                            <th class="p-3 rounded-tl-lg">Name</th>
+                            <th class="p-3">Blood</th>
+                            <th class="p-3">Mobile</th>
+                            <th class="p-3">Address</th>
+                            <th class="p-3 rounded-tr-lg text-center">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="admin-donor-list" class="text-slate-300">
+                        <tr><td colspan="5" class="p-6 text-center text-slate-500">Loading donors...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+            <p id="admin-donor-count" class="text-xs text-slate-500 mt-3 text-center"></p>
+        </div>
+    </div>
+</div>
+
+<main class="max-w-6xl mx-auto px-4 py-8">
+
+    <!-- ═══════════ SEARCH PAGE ═══════════ -->
+    <section id="page-home" class="tab-content active">
+        <div class="text-center mb-10 pt-6">
+            <span class="bg-red-100 text-red-700 px-4 py-1.5 rounded-full text-xs font-bold uppercase tracking-widest">Emergency Response</span>
+            <h1 class="text-4xl md:text-5xl font-extrabold mt-4 mb-4 tracking-tight">Search Blood <span class="text-red-600">Availability</span></h1>
+            <p class="text-slate-500 max-w-lg mx-auto">Connect directly with donors in your area. Every drop counts.</p>
+        </div>
+
+        <!-- Stats Bar -->
+        <div id="stats-bar" class="flex flex-wrap justify-center gap-2 mb-10"></div>
+
+        <!-- Search -->
+        <div class="max-w-3xl mx-auto mb-12">
+            <div class="bg-white p-3 rounded-[2.5rem] shadow-2xl border flex flex-col md:flex-row items-center gap-2">
+                <div class="flex-1 flex items-center px-4 gap-3 w-full">
+                    <i data-lucide="search" class="text-slate-400 w-5 h-5"></i>
+                    <input type="text" id="searchInput" placeholder="Search Blood Group or City..."
+                           class="w-full py-3 outline-none text-lg"
+                           onkeydown="if(event.key==='Enter') performSearch()">
+                </div>
+                <button onclick="performSearch()" id="searchBtn" class="gradient-red text-white px-10 py-4 rounded-[2rem] font-bold w-full md:w-auto hover:shadow-lg transition">
+                    Find Donors
+                </button>
+            </div>
+        </div>
+
+        <!-- Results -->
+        <div id="results-container" class="hidden">
+            <div class="flex items-center justify-between mb-8 border-b pb-4">
+                <h2 class="text-2xl font-bold">Available Donors</h2>
+                <span id="result-count" class="bg-slate-100 text-slate-600 px-4 py-1.5 rounded-full text-sm font-bold"></span>
+            </div>
+            <div id="results-list" class="grid gap-6 md:grid-cols-2 lg:grid-cols-3"></div>
+        </div>
+
+        <!-- Empty State -->
+        <div id="search-placeholder" class="text-center py-20 opacity-40">
+            <i data-lucide="heart-handshake" class="w-16 h-16 mx-auto mb-4"></i>
+            <p>Enter a blood group (e.g., O+) to see donors</p>
+        </div>
+    </section>
+
+    <!-- ═══════════ REGISTRATION PAGE ═══════════ -->
+    <section id="page-register" class="tab-content">
+        <div class="max-w-4xl mx-auto bg-white rounded-[3rem] shadow-2xl border overflow-hidden flex flex-col md:flex-row">
+            <div class="md:w-1/3 gradient-red p-12 text-white flex flex-col justify-between">
+                <div>
+                    <h2 class="text-3xl font-black mb-6 leading-tight">Save a Life,<br>Be a Hero.</h2>
+                    <p class="opacity-90 leading-relaxed">By registering, your contact info will be visible to people in medical emergencies.</p>
+                </div>
+                <div class="mt-8 pt-8 border-t border-white/20">
+                    <div class="flex items-center gap-3 mb-4">
+                        <i data-lucide="check-circle" class="w-5 h-5 text-red-200"></i>
+                        <span class="text-sm font-medium">Direct Contact</span>
+                    </div>
+                    <div class="flex items-center gap-3">
+                        <i data-lucide="check-circle" class="w-5 h-5 text-red-200"></i>
+                        <span class="text-sm font-medium">100% Free Platform</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="md:w-2/3 p-8 md:p-12">
+                <div class="mb-8 bg-red-50 border border-red-100 rounded-3xl p-6 text-center">
+                    <p class="urdu-verse text-2xl text-red-800 mb-2">
+                        جس نے ایک انسان کی جان بچائی گویا اُس نے پوری انسانیت کی جان بچائی
+                    </p>
+                    <p class="text-xs text-red-600 font-bold uppercase tracking-widest mt-2">Al-Quran (5:32)</p>
+                </div>
+
+                <form id="regForm" class="space-y-4">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        <input type="text" id="regName" required placeholder="Full Name"
+                               class="w-full p-4 rounded-2xl border border-slate-200 bg-slate-50 focus:ring-2 ring-red-500 outline-none transition">
+                        <select id="regBlood" required class="w-full p-4 rounded-2xl border border-slate-200 bg-slate-50 focus:ring-2 ring-red-500 outline-none transition">
+                            <option value="">Select Blood Group</option>
+                            <option>A+</option><option>A-</option>
+                            <option>B+</option><option>B-</option>
+                            <option>AB+</option><option>AB-</option>
+                            <option>O+</option><option>O-</option>
+                        </select>
+                    </div>
+                    <div>
+                        <input type="tel" id="regPhone" required placeholder="Pakistani Mobile (03XXXXXXXXX)"
+                               class="w-full p-4 rounded-2xl border border-slate-200 bg-slate-50 focus:ring-2 ring-red-500 outline-none transition"
+                               maxlength="13"
+                               oninput="validatePhoneField(this, 'regPhoneError')">
+                        <p id="regPhoneError" class="phone-error">Pakistani mobile number must be 11 digits starting with 03 (e.g., 03001234567)</p>
+                    </div>
+                    <textarea id="regAddress" required rows="3" placeholder="Address, City & Area (Example: Gulshan, Karachi)"
+                              class="w-full p-4 rounded-2xl border border-slate-200 bg-slate-50 focus:ring-2 ring-red-500 outline-none transition"></textarea>
+
+                    <button type="submit" id="regSubmitBtn" class="w-full gradient-red text-white py-5 rounded-2xl font-bold text-lg shadow-xl shadow-red-200 hover:scale-[1.02] active:scale-[0.98] transition">
+                        Confirm Registration
+                    </button>
+                </form>
+            </div>
+        </div>
+    </section>
+
+</main>
+
+<script>
+// ── Initialize Icons ────────────────────────────────────
+lucide.createIcons();
+
+// ── Server Base URL ─────────────────────────────────────
+var API_BASE = window.location.origin;
+
+// ── Admin State ─────────────────────────────────────────
+var adminPassword = sessionStorage.getItem('adminPw') || '';
+var isAdmin = !!adminPassword;
+
+// ── Helpers ─────────────────────────────────────────────
+function esc(str) {
+    if (!str) return '';
+    var d = document.createElement('div');
+    d.textContent = String(str);
+    return d.innerHTML;
+}
+
+function showToast(message, type) {
+    type = type || 'success';
+    var t = document.getElementById('toast');
+    t.textContent = message;
+    t.className = 'toast ' + type + ' show';
+    setTimeout(function() { t.classList.remove('show'); }, 3000);
+}
+
+function switchPage(pageId) {
+    document.querySelectorAll('.tab-content').forEach(function(el) { el.classList.remove('active'); });
+    document.getElementById('page-' + pageId).classList.add('active');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    if (pageId === 'home') loadStats();
+}
+
+// ── Pakistani Phone Validation (client-side) ────────────
+function normalizePakPhone(phone) {
+    var cleaned = phone.replace(/[\s\-\(\)]/g, '');
+    if (cleaned.indexOf('+92') === 0) {
+        cleaned = '0' + cleaned.slice(3);
+    } else if (cleaned.indexOf('92') === 0 && cleaned.length === 12) {
+        cleaned = '0' + cleaned.slice(2);
+    }
+    return cleaned;
+}
+
+function isValidPakPhone(phone) {
+    var n = normalizePakPhone(phone);
+    return /^03[0-9]{9}$/.test(n);
+}
+
+function validatePhoneField(input, errorId) {
+    var val = input.value.trim();
+    var errEl = document.getElementById(errorId);
+    if (!val) {
+        errEl.classList.remove('show');
+        input.style.borderColor = '';
+        return;
+    }
+    if (isValidPakPhone(val)) {
+        errEl.classList.remove('show');
+        input.style.borderColor = '#22c55e';
+    } else {
+        errEl.classList.add('show');
+        input.style.borderColor = '#ef4444';
+    }
+}
+
+// ── Server Health Check ─────────────────────────────────
+function checkServer() {
+    fetch(API_BASE + '/api/stats')
+    .then(function(res) {
+        if (res.ok) document.getElementById('conn-banner').classList.remove('show');
+        else document.getElementById('conn-banner').classList.add('show');
+    })
+    .catch(function() {
+        document.getElementById('conn-banner').classList.add('show');
+    });
+}
+
+// ── Admin Auth ──────────────────────────────────────────
+function handleAdminClick() {
+    if (isAdmin) {
+        toggleAdminPanel();
+    } else {
+        document.getElementById('password-modal').classList.remove('hidden');
+        document.getElementById('adminPasswordInput').value = '';
+        document.getElementById('adminError').classList.add('hidden');
+        setTimeout(function() { document.getElementById('adminPasswordInput').focus(); }, 100);
+    }
+}
+
+function verifyAdminPassword() {
+    var pw = document.getElementById('adminPasswordInput').value;
+    var btn = document.getElementById('adminVerifyBtn');
+    btn.innerHTML = '<span class="spinner"></span>';
+    btn.disabled = true;
+
+    fetch(API_BASE + '/api/admin/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: pw })
+    })
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+        if (data.valid) {
+            adminPassword = pw;
+            isAdmin = true;
+            sessionStorage.setItem('adminPw', pw);
+            closePasswordModal();
+            toggleAdminPanel();
+            loadAdminDonors();
+            showToast('Admin access granted');
+        } else {
+            document.getElementById('adminError').classList.remove('hidden');
+        }
+    })
+    .catch(function(err) {
+        console.error('Admin verify error:', err);
+        showToast('Server not reachable', 'error');
+    })
+    .finally(function() {
+        btn.innerHTML = 'Unlock';
+        btn.disabled = false;
+    });
+}
+
+function closePasswordModal() {
+    document.getElementById('password-modal').classList.add('hidden');
+}
+
+function adminLogout() {
+    adminPassword = '';
+    isAdmin = false;
+    sessionStorage.removeItem('adminPw');
+    closeAdminPanel();
+    showToast('Logged out of admin');
+}
+
+function toggleAdminPanel() {
+    var panel = document.getElementById('admin-panel');
+    var isHidden = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden');
+    if (isHidden) loadAdminDonors();
+}
+
+function closeAdminPanel() {
+    document.getElementById('admin-panel').classList.add('hidden');
+}
+
+// ── Admin: Load All Donors ──────────────────────────────
+function loadAdminDonors() {
+    var tbody = document.getElementById('admin-donor-list');
+    tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-slate-500">Loading...</td></tr>';
+
+    fetch(API_BASE + '/api/donors')
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+        var countEl = document.getElementById('admin-donor-count');
+        countEl.textContent = data.count + ' total donors in database';
+
+        if (data.count === 0) {
+            tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-slate-500">No donors registered yet.</td></tr>';
+            return;
+        }
+
+        var html = '';
+        data.donors.forEach(function(d) {
+            html += '<tr class="donor-row border-b border-slate-700/50">' +
+                '<td class="p-3 font-semibold text-white">' + esc(d.name) + '</td>' +
+                '<td class="p-3"><span class="bg-red-600/20 text-red-400 px-2 py-1 rounded-lg text-xs font-bold">' + esc(d.blood_group) + '</span></td>' +
+                '<td class="p-3 font-mono text-xs">' + esc(d.mobile) + '</td>' +
+                '<td class="p-3 text-xs max-w-[200px] truncate">' + esc(d.address) + '</td>' +
+                '<td class="p-3 text-center">' +
+                    '<div class="flex items-center justify-center gap-1">' +
+                        '<button onclick="openEditModal(' + d.id + ', \'' + esc(d.name).replace(/'/g, "\\'") + '\', \'' + esc(d.blood_group) + '\', \'' + esc(d.mobile) + '\', \'' + esc(d.address).replace(/'/g, "\\'") + '\')" class="bg-blue-600/20 text-blue-400 p-1.5 rounded-lg hover:bg-blue-600/40 transition" title="Edit">' +
+                            '<i data-lucide="pencil" class="w-3.5 h-3.5"></i>' +
+                        '</button>' +
+                        '<button onclick="adminDeleteDonor(' + d.id + ')" class="bg-red-600/20 text-red-400 p-1.5 rounded-lg hover:bg-red-600/40 transition" title="Delete">' +
+                            '<i data-lucide="trash-2" class="w-3.5 h-3.5"></i>' +
+                        '</button>' +
+                    '</div>' +
+                '</td>' +
+            '</tr>';
+        });
+        tbody.innerHTML = html;
+        lucide.createIcons();
+    })
+    .catch(function(err) {
+        console.error('Load donors error:', err);
+        tbody.innerHTML = '<tr><td colspan="5" class="p-6 text-center text-red-400">Failed to load donors</td></tr>';
+    });
+}
+
+// ── Admin: Delete Donor ─────────────────────────────────
+function adminDeleteDonor(id) {
+    if (!confirm('Are you sure you want to DELETE this donor permanently?')) return;
+
+    fetch(API_BASE + '/api/donors/' + id, {
+        method: 'DELETE',
+        headers: { 'x-admin-password': adminPassword }
+    })
+    .then(function(res) {
+        if (res.ok) {
+            showToast('Donor deleted');
+            loadAdminDonors();
+            loadStats();
+        } else {
+            showToast('Failed to delete', 'error');
+        }
+    })
+    .catch(function(err) {
+        console.error('Delete error:', err);
+        showToast('Connection error', 'error');
+    });
+}
+
+// ── Admin: Edit Donor Modal ─────────────────────────────
+function openEditModal(id, name, blood, mobile, address) {
+    document.getElementById('editId').value = id;
+    document.getElementById('editName').value = name;
+    document.getElementById('editBlood').value = blood;
+    document.getElementById('editPhone').value = mobile;
+    document.getElementById('editAddress').value = address;
+    document.getElementById('editPhoneError').classList.remove('show');
+    document.getElementById('editPhone').style.borderColor = '';
+    document.getElementById('edit-modal').classList.remove('hidden');
+}
+
+function closeEditModal() {
+    document.getElementById('edit-modal').classList.add('hidden');
+}
+
+document.getElementById('editForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+
+    var phone = document.getElementById('editPhone').value.trim();
+    if (!isValidPakPhone(phone)) {
+        document.getElementById('editPhoneError').classList.add('show');
+        document.getElementById('editPhone').style.borderColor = '#ef4444';
+        return;
+    }
+
+    var id = document.getElementById('editId').value;
+    var btn = document.getElementById('editSubmitBtn');
+    btn.innerHTML = '<span class="spinner"></span> Saving...';
+    btn.disabled = true;
+
+    var updatedDonor = {
+        name:        document.getElementById('editName').value.trim(),
+        blood_group: document.getElementById('editBlood').value.trim(),
+        mobile:      phone,
+        address:     document.getElementById('editAddress').value.trim()
+    };
+
+    fetch(API_BASE + '/api/donors/' + id, {
+        method: 'PUT',
+        headers: {
+            'Content-Type': 'application/json',
+            'x-admin-password': adminPassword
+        },
+        body: JSON.stringify(updatedDonor)
+    })
+    .then(function(res) { return res.json().then(function(d) { return { ok: res.ok, data: d }; }); })
+    .then(function(result) {
+        if (result.ok) {
+            showToast('Donor updated successfully');
+            closeEditModal();
+            loadAdminDonors();
+            loadStats();
+        } else {
+            showToast(result.data.error || 'Update failed', 'error');
+        }
+    })
+    .catch(function(err) {
+        console.error('Edit error:', err);
+        showToast('Connection error', 'error');
+    })
+    .finally(function() {
+        btn.innerHTML = 'Save Changes';
+        btn.disabled = false;
+    });
+});
+
+// ── Stats ───────────────────────────────────────────────
+var BLOOD_COLORS = {
+    'A+': 'bg-blue-100 text-blue-700',
+    'A-': 'bg-blue-50 text-blue-600',
+    'B+': 'bg-purple-100 text-purple-700',
+    'B-': 'bg-purple-50 text-purple-600',
+    'AB+': 'bg-amber-100 text-amber-700',
+    'AB-': 'bg-amber-50 text-amber-600',
+    'O+': 'bg-emerald-100 text-emerald-700',
+    'O-': 'bg-emerald-50 text-emerald-600'
+};
+
+function loadStats() {
+    fetch(API_BASE + '/api/stats')
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+        var bar = document.getElementById('stats-bar');
+        if (data.total === 0) { bar.innerHTML = ''; return; }
+
+        var html = '<span class="stat-pill bg-red-100 text-red-700">' +
+            '<i data-lucide="users" class="w-4 h-4"></i> ' + data.total + ' Total Donors</span>';
+
+        data.groups.forEach(function(g) {
+            var c = BLOOD_COLORS[g.blood_group] || 'bg-slate-100 text-slate-700';
+            html += '<span class="stat-pill ' + c + ' cursor-pointer hover:scale-105 transition" onclick="quickSearch(\'' + esc(g.blood_group) + '\')">' + esc(g.blood_group) + ': ' + g.count + '</span>';
+        });
+
+        bar.innerHTML = html;
+        lucide.createIcons();
+    })
+    .catch(function() {});
+}
+
+function quickSearch(group) {
+    document.getElementById('searchInput').value = group;
+    performSearch();
+}
+
+// ── Search ──────────────────────────────────────────────
+function performSearch() {
+    var query = document.getElementById('searchInput').value.trim();
+    if (!query) { showToast('Please enter a blood group or city', 'error'); return; }
+
+    var btn = document.getElementById('searchBtn');
+    btn.innerHTML = '<span class="spinner"></span> Searching';
+    btn.disabled = true;
+
+    fetch(API_BASE + '/api/donors?q=' + encodeURIComponent(query))
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+        var list = document.getElementById('results-list');
+        var container = document.getElementById('results-container');
+        var placeholder = document.getElementById('search-placeholder');
+        list.innerHTML = '';
+
+        if (data.count === 0) {
+            container.classList.add('hidden');
+            placeholder.classList.remove('hidden');
+            placeholder.innerHTML = '<div class="text-red-500 opacity-100">' +
+                '<i data-lucide="search-x" class="w-16 h-16 mx-auto mb-4"></i>' +
+                '<p class="text-xl font-bold">No donors found for "' + esc(query) + '"</p>' +
+                '<p class="text-slate-500 mt-1">Try a different blood group or area.</p></div>';
+            lucide.createIcons();
+            return;
+        }
+
+        placeholder.classList.add('hidden');
+        container.classList.remove('hidden');
+        document.getElementById('result-count').innerText = data.count + ' Donors Found';
+
+        data.donors.forEach(function(d) {
+            var cleanPhone = String(d.mobile).replace(/\D/g, '');
+            var deleteBtn = isAdmin
+                ? '<button onclick="deleteDonor(' + d.id + ')" class="btn-delete absolute top-3 left-3 bg-red-100 hover:bg-red-200 text-red-600 p-2 rounded-xl transition" title="Delete donor">' +
+                       '<i data-lucide="trash-2" class="w-4 h-4"></i></button>'
+                : '';
+
+            list.innerHTML +=
+                '<div class="bg-white p-6 rounded-[2rem] border shadow-sm card-hover relative overflow-hidden group" id="donor-' + d.id + '">' +
+                    deleteBtn +
+                    '<div class="absolute top-0 right-0 bg-red-600 text-white px-6 py-2 rounded-bl-3xl font-black text-xl">' + esc(d.blood_group) + '</div>' +
+                    '<div class="mt-4">' +
+                        '<div class="text-xs font-bold text-slate-400 uppercase tracking-widest mb-1">Donor Name</div>' +
+                        '<div class="text-xl font-bold text-slate-900">' + esc(d.name) + '</div>' +
+                    '</div>' +
+                    '<div class="mt-4 flex items-start gap-2 text-slate-500">' +
+                        '<i data-lucide="map-pin" class="w-4 h-4 mt-1 text-red-400 shrink-0"></i>' +
+                        '<span class="text-sm">' + esc(d.address) + '</span>' +
+                    '</div>' +
+                    '<div class="mt-8 flex gap-2">' +
+                        '<a href="tel:' + esc(cleanPhone) + '" class="flex-1 bg-slate-900 text-white py-3 rounded-xl font-bold text-center flex items-center justify-center gap-2 hover:bg-slate-800 transition">' +
+                            '<i data-lucide="phone" class="w-4 h-4"></i> Call</a>' +
+                        '<a href="https://wa.me/92' + esc(cleanPhone.substring(1)) + '" target="_blank" class="flex-1 bg-green-500 text-white py-3 rounded-xl font-bold text-center flex items-center justify-center gap-2 hover:bg-green-600 transition">' +
+                            '<i data-lucide="message-circle" class="w-4 h-4"></i> WhatsApp</a>' +
+                    '</div>' +
+                '</div>';
+        });
+        lucide.createIcons();
+    })
+    .catch(function(err) {
+        console.error('Search error:', err);
+        showToast('Server not reachable — make sure server is running', 'error');
+    })
+    .finally(function() {
+        btn.innerHTML = 'Find Donors';
+        btn.disabled = false;
+    });
+}
+
+// ── Delete Donor (from search cards) ────────────────────
+function deleteDonor(id) {
+    if (!confirm('Are you sure you want to delete this donor?')) return;
+
+    fetch(API_BASE + '/api/donors/' + id, {
+        method: 'DELETE',
+        headers: { 'x-admin-password': adminPassword }
+    })
+    .then(function(res) {
+        if (res.ok) {
+            var card = document.getElementById('donor-' + id);
+            if (card) {
+                card.style.transform = 'scale(0.8)';
+                card.style.opacity = '0';
+                setTimeout(function() { card.remove(); }, 300);
+            }
+            showToast('Donor deleted');
+            loadStats();
+        } else {
+            showToast('Failed to delete', 'error');
+        }
+    })
+    .catch(function(err) {
+        console.error('Delete error:', err);
+        showToast('Connection error', 'error');
+    });
+}
+
+// ── Registration ────────────────────────────────────────
+document.getElementById('regForm').addEventListener('submit', function(e) {
+    e.preventDefault();
+    var form = this;
+
+    // Validate phone first
+    var phoneVal = document.getElementById('regPhone').value.trim();
+    if (!isValidPakPhone(phoneVal)) {
+        document.getElementById('regPhoneError').classList.add('show');
+        document.getElementById('regPhone').style.borderColor = '#ef4444';
+        showToast('Enter a valid Pakistani mobile number (03XXXXXXXXX)', 'error');
+        return;
+    }
+
+    var btn = document.getElementById('regSubmitBtn');
+    btn.innerHTML = '<span class="spinner"></span> Registering...';
+    btn.disabled = true;
+
+    var donor = {
+        name:        document.getElementById('regName').value.trim(),
+        blood_group: document.getElementById('regBlood').value.trim(),
+        mobile:      phoneVal,
+        address:     document.getElementById('regAddress').value.trim()
+    };
+
+    fetch(API_BASE + '/api/donors', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(donor)
+    })
+    .then(function(res) {
+        return res.json().then(function(data) {
+            return { ok: res.ok, data: data };
+        });
+    })
+    .then(function(result) {
+        if (result.ok) {
+            showToast('Registration Successful! 🎉');
+            form.reset();
+            document.getElementById('regPhoneError').classList.remove('show');
+            document.getElementById('regPhone').style.borderColor = '';
+            var bg = donor.blood_group;
+            setTimeout(function() {
+                switchPage('home');
+                document.getElementById('searchInput').value = bg;
+                performSearch();
+            }, 1000);
+        } else {
+            showToast(result.data.error || 'Registration failed', 'error');
+        }
+    })
+    .catch(function(err) {
+        console.error('Registration error:', err);
+        showToast('Server not reachable — make sure server is running', 'error');
+    })
+    .finally(function() {
+        btn.innerHTML = 'Confirm Registration';
+        btn.disabled = false;
+    });
+});
+
+// ── Excel Import (admin) ────────────────────────────────
+document.getElementById('excelUpload').addEventListener('change', function(e) {
+    var fileInput = this;
+    var file = e.target.files[0];
+    if (!file) return;
+
+    var formData = new FormData();
+    formData.append('file', file);
+
+    fetch(API_BASE + '/api/donors/import', {
+        method: 'POST',
+        headers: { 'x-admin-password': adminPassword },
+        body: formData
+    })
+    .then(function(res) { return res.json(); })
+    .then(function(data) {
+        if (data.count !== undefined) {
+            showToast('Imported ' + data.count + ' donors!');
+            loadAdminDonors();
+            loadStats();
+        } else {
+            showToast(data.error || 'Import failed', 'error');
+        }
+    })
+    .catch(function(err) {
+        console.error('Import error:', err);
+        showToast('Import failed — connection error', 'error');
+    })
+    .finally(function() {
+        fileInput.value = '';
+    });
+});
+
+// ── Excel Export (admin) ─────────────────────────────────
+function exportToExcel() {
+    fetch(API_BASE + '/api/donors/export', {
+        headers: { 'x-admin-password': adminPassword }
+    })
+    .then(function(res) {
+        if (!res.ok) {
+            return res.json().then(function(data) {
+                showToast(data.error || 'Export failed', 'error');
+                throw new Error('Export failed');
+            });
+        }
+        return res.blob();
+    })
+    .then(function(blob) {
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'BloodLink_Backup.xlsx';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Backup downloaded!');
+    })
+    .catch(function(err) {
+        console.error('Export error:', err);
+    });
+}
+
+// ── Boot ─────────────────────────────────────────────────
+checkServer();
+loadStats();
+</script>
+
+</body>
+</html>

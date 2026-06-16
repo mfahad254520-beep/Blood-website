@@ -1,0 +1,4 @@
+node_modules/
+bloodlink.db
+.env
+*.log
